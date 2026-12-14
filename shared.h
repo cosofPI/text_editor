@@ -13,8 +13,6 @@
 #include <ctype.h>
 
 #define CTRL_KEY(k) ((k) & 0x1f)
-#define BACKSPACE 0x7f
-#define TAB 0x09
 #define TAB_SIZE 4
 
 typedef struct {
@@ -41,18 +39,25 @@ enum editorKey {
     ARROW_RIGHT,
     ARROW_UP,
     ARROW_DOWN,
+
     SHFT_UP,
     SHFT_DOWN,
     SHFT_LEFT,
     SHFT_RIGHT,
+
     CTRL_ARROW_UP,
     CTRL_ARROW_DOWN,
     CTRL_ARROW_LEFT,
     CTRL_ARROW_RIGHT,
+
     BRACKETED_PASTE,
+
     DEL_KEY,
     CTRL_BACKSPACE,
 };
+
+#define BACKSPACE 0x7f
+#define TAB 0x09
 
 #ifdef DEBUG_EXISTS
     void editor_config_print(EditorConfig *E);
@@ -61,9 +66,9 @@ enum editorKey {
 // core.c
 void enableRawMode(void);
 void disableRawMode(void);
-void clear_screen(void);
 void editor_free(EditorConfig *E);
 bool editor_save(EditorConfig *E);
+void clear_screen(void);
 int editor_readKey(void);
 void editor_copy_selection(EditorConfig *E);
 
@@ -73,14 +78,14 @@ char *editor_prompt(EditorConfig *E, char *prompt);
 
 //selection.c
 bool is_selected(EditorConfig *E, int x, int y);
-void editor_delete_selection(EditorConfig *E);
 char *editor_get_selection_text(EditorConfig *E, int *len_out);
+void editor_delete_selection(EditorConfig *E);
 
 //main.c
+void add_row(EditorConfig *E);
 void delete_row(EditorConfig *E, int at);
 void insert_row(EditorConfig *E, int at, const char *s, size_t len);
 void editor_shrink_rows(EditorConfig *E);
-void add_row(EditorConfig *E);
 void break_into_newline(EditorConfig *E);
 void redraw_screen(EditorConfig *E);
 

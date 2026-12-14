@@ -61,7 +61,9 @@ int editor_readKey(void) {
 
         if (seq[0] == '[') {
             if (seq[1] == '2' && read(STDIN_FILENO, &seq[2], 2) == 2) {
-                 if (seq[2] == '0' && seq[3] == '0' && read(STDIN_FILENO, &seq[4], 1) == 1) {
+                 if (seq[2] == '0' && 
+                     seq[3] == '0' && 
+                     read(STDIN_FILENO, &seq[4], 1) == 1) {
                      if (seq[4] == '~') return BRACKETED_PASTE;
                  }
             }
@@ -93,7 +95,12 @@ int editor_readKey(void) {
                 if (seq[2] == '~') {
                     if (seq[1] == '3') return DEL_KEY;
                 }
-                if (seq[1] == '3' && seq[2] == ';' && read(STDIN_FILENO, &seq[3], 1) == 1 && seq[3] == '5' && read(STDIN_FILENO, &seq[4], 1) == 1 && seq[4] == '~') {
+                if (seq[1] == '3' && 
+                    seq[2] == ';' && 
+                    read(STDIN_FILENO, &seq[3], 1) == 1 &&
+                    seq[3] == '5' &&
+                    read(STDIN_FILENO, &seq[4], 1) == 1 &&
+                    seq[4] == '~') {
                     return DEL_KEY;
                 }
             } else {

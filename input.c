@@ -79,24 +79,41 @@ void input(EditorConfig *E, int *c, bool *running){
         case DEL_KEY:
             if (E->cy < E->numrows) {
                 erow *current_row = &E->rows[E->cy];
+
                 if (E->cx < current_row->size) {
                     int x = E->cx;
-                    while (x < current_row->size && (current_row->chars[x] == ' ' || current_row->chars[x] == '\t')) x++;
-                    while (x < current_row->size && !(current_row->chars[x] == ' ' || current_row->chars[x] == '\t')) x++;
+
+                    while (x < current_row->size && 
+                            ((current_row->chars[x] == ' ' || 
+                              current_row->chars[x] == '\t') ||
+                            !(current_row->chars[x] == ' ' || 
+                                current_row->chars[x] == '\t'))) x++;
+
                     int del_count = x - E->cx;
+
                     if (del_count == 0) del_count = 1;
-                    memmove(&current_row->chars[E->cx], &current_row->chars[E->cx + del_count], current_row->size - (E->cx + del_count) + 1);
+
+                    memmove(&current_row->chars[E->cx], 
+                            &current_row->chars[E->cx + del_count], 
+                            current_row->size - (E->cx + del_count) + 1);
+
                     current_row->size -= del_count;
                     E->unsaved = true;
                 } else if (E->cy < E->numrows - 1) {
+
                     erow *next_row = &E->rows[E->cy + 1];
                     erow *curr_row = &E->rows[E->cy];
                     int new_size = curr_row->size + next_row->size;
-                    char *new_chars = realloc(curr_row->chars, (size_t)new_size + 1);
+                    char *new_chars = realloc(curr_row->chars, 
+                                             (size_t)new_size + 1);
+
                     if (new_chars == NULL) break;
                     curr_row->chars = new_chars;
                     curr_row->capacity = new_size + 1;
-                    memcpy(&curr_row->chars[curr_row->size], next_row->chars, next_row->size);
+                    memcpy(&curr_row->chars[curr_row->size], 
+                                            next_row->chars,
+                                            next_row->size);
+
                     curr_row->size = new_size;
                     curr_row->chars[curr_row->size] = '\0';
                     delete_row(E, E->cy + 1);
@@ -111,16 +128,28 @@ void input(EditorConfig *E, int *c, bool *running){
                 if (key == CTRL_KEY('h')) {
                     int start = E->cx - 1;
                     int x = start;
-                    while (x > 0 && (row->chars[x] == ' ' || row->chars[x] == '\t') && (row->chars[x - 1] == ' ' || row->chars[x - 1] == '\t')) x--;
-                    while (x > 0 && (row->chars[x - 1] == ' ' || row->chars[x - 1] == '\t')) x--;
-                    while (x > 0 && !(row->chars[x - 1] == ' ' || row->chars[x - 1] == '\t')) x--;
+                    while (x > 0 && 
+                            (row->chars[x] == ' ' || 
+                             row->chars[x] == '\t') && 
+                            (row->chars[x - 1] == ' ' || 
+                             row->chars[x - 1] == '\t')) x--;
+                    while (x > 0 && 
+                            (row->chars[x - 1] == ' ' || 
+                             row->chars[x - 1] == '\t')) x--;
+                    while (x > 0 && 
+                            !(row->chars[x - 1] == ' ' || 
+                              row->chars[x - 1] == '\t')) x--;
                     int del_count = start - x + 1;
-                    memmove(&row->chars[x], &row->chars[E->cx], row->size - E->cx + 1);
+                    memmove(&row->chars[x], 
+                            &row->chars[E->cx], 
+                            row->size - E->cx + 1);
                     row->size -= del_count;
                     E->cx = x;
                     E->unsaved = true;
                 } else {
-                    memmove(&row->chars[E->cx - 1], &row->chars[E->cx], row->size - E->cx + 1);
+                    memmove(&row->chars[E->cx - 1], 
+                            &row->chars[E->cx], 
+                            row->size - E->cx + 1);
                     row->size--;
                     E->cx--;
                     E->unsaved = true;
@@ -131,11 +160,14 @@ void input(EditorConfig *E, int *c, bool *running){
                 int target_cx = prev_row->size;
                 int new_size = prev_row->size + curr_row->size;
 
-                char *new_chars = realloc(prev_row->chars, (size_t)new_size + 1);
+                char *new_chars = realloc(prev_row->chars, 
+                                         (size_t)new_size + 1);
                 if (new_chars == NULL) break;
                 prev_row->chars = new_chars;
                 prev_row->capacity = new_size + 1;
-                memcpy(&prev_row->chars[prev_row->size], curr_row->chars, curr_row->size);
+                memcpy(&prev_row->chars[prev_row->size],
+                        curr_row->chars, 
+                        curr_row->size);
                 prev_row->size = new_size;
                 prev_row->chars[prev_row->size] = '\0';
                 E->cx = target_cx;
@@ -150,9 +182,12 @@ void input(EditorConfig *E, int *c, bool *running){
             int pad = TAB_SIZE - (E->cx % TAB_SIZE);
             while (current_row->size + pad >= current_row->capacity) {
                 current_row->capacity *= 2;
-                current_row->chars = realloc(current_row->chars, current_row->capacity);
+                current_row->chars = realloc(current_row->chars,
+                                             current_row->capacity);
             }
-            memmove(&current_row->chars[E->cx + pad], &current_row->chars[E->cx], current_row->size - E->cx + 1);
+            memmove(&current_row->chars[E->cx + pad], 
+                    &current_row->chars[E->cx],
+                    current_row->size - E->cx + 1);
             for (int i = 0; i < pad; i++) current_row->chars[E->cx + i] = ' ';
             E->cx += pad;
             current_row->size += pad;
@@ -171,9 +206,12 @@ void input(EditorConfig *E, int *c, bool *running){
                 erow *current_row = &E->rows[E->cy];
                 if (current_row->size + 1 >= current_row->capacity) {
                     current_row->capacity *= 2;
-                    current_row->chars = realloc(current_row->chars, current_row->capacity);
+                    current_row->chars = realloc(current_row->chars, 
+                                                 current_row->capacity);
                 }
-                memmove(&current_row->chars[E->cx + 1], &current_row->chars[E->cx], current_row->size - E->cx + 1);
+                memmove(&current_row->chars[E->cx + 1], 
+                        &current_row->chars[E->cx],
+                         current_row->size - E->cx + 1);
                 current_row->chars[E->cx] = key;
                 E->cx++;
                 current_row->size++;
@@ -189,9 +227,17 @@ void move_logic(EditorConfig *E, int key) {
         if (E->cy < E->numrows && E->cx > 0) {
             erow *row = &E->rows[E->cy];
             int x = E->cx - 1;
-            while (x > 0 && !(row->chars[x] == ' ' || row->chars[x] == '\t') && (row->chars[x - 1] == ' ' || row->chars[x - 1] == '\t')) x--;
-            while (x > 0 && (row->chars[x - 1] == ' ' || row->chars[x - 1] == '\t')) x--;
-            while (x > 0 && !(row->chars[x - 1] == ' ' || row->chars[x - 1] == '\t')) x--;
+            while (x > 0 &&
+                    !(row->chars[x] == ' ' || 
+                      row->chars[x] == '\t') && 
+                     (row->chars[x - 1] == ' ' || 
+                      row->chars[x - 1] == '\t')) x--;
+            while (x > 0 && 
+                    (row->chars[x - 1] == ' ' ||
+                     row->chars[x - 1] == '\t')) x--;
+            while (x > 0 && 
+                    !(row->chars[x - 1] == ' ' || 
+                      row->chars[x - 1] == '\t')) x--;
             E->cx = x;
         } else if (E->cy > 0) {
             E->cy--;
@@ -204,8 +250,12 @@ void move_logic(EditorConfig *E, int key) {
             erow *row = &E->rows[E->cy];
             if (E->cx < row->size) {
                 int x = E->cx;
-                while (x < row->size && (row->chars[x] == ' ' || row->chars[x] == '\t')) x++;
-                while (x < row->size && !(row->chars[x] == ' ' || row->chars[x] == '\t')) x++;
+                while (x < row->size && 
+                        (row->chars[x] == ' ' ||
+                         row->chars[x] == '\t')) x++;
+                while (x < row->size && 
+                        !(row->chars[x] == ' ' || 
+                          row->chars[x] == '\t')) x++;
                 E->cx = x;
             } else if (E->cy < E->numrows - 1) {
                 E->cy++;
@@ -258,11 +308,15 @@ char *editor_prompt(EditorConfig *E, char *prompt) {
         if (ch == BACKSPACE || ch == CTRL_KEY('h')) {
             if (buflen != 0) buf[--buflen] = '\0';
         } else if (ch == '\x1b') {
+            printf("\x1b[%d;1H\x1b[K", E->height);
+            fflush(stdout);
             free(buf);
             return NULL;
         } else if (ch == '\r') {
             if (buflen != 0){
-                printf("\x1b[%d;1H\x1b[K%s", E->height, "                             ");
+                printf("\x1b[%d;1H\x1b[K%s",
+                        E->height, 
+                        "                             ");
                 fflush(stdout);
                 return buf; 
             }
@@ -309,15 +363,20 @@ void editorInsertString(EditorConfig *E, char *s, int len) {
             row->capacity = new_cap;
         }
 
-        memmove(&row->chars[E->cx + 1], &row->chars[E->cx], row->size - E->cx + 1);
+        memmove(&row->chars[E->cx + 1],
+                &row->chars[E->cx], 
+                row->size - E->cx + 1);
         row->chars[E->cx] = s[i];
         E->cx++;
         row->size++;
     }
 }
 
-static bool paste_buffer_append(char **buf, size_t *buflen, size_t *bufsize,
-                                const char *data, size_t len) {
+static bool paste_buffer_append(char **buf, 
+                                size_t *buflen, 
+                                size_t *bufsize,
+                                const char *data,
+                                size_t len) {
     if (*buflen + len > *bufsize) {
         size_t new_size = *bufsize > 0 ? *bufsize : 128;
         while (new_size < *buflen + len) new_size *= 2;
@@ -365,7 +424,11 @@ void handle_paste(EditorConfig *E) {
             continue;
         }
 
-        if (!paste_buffer_append(&buf, &buflen, &bufsize, pending, (size_t)matched)) {
+        if (!paste_buffer_append(&buf,
+                                &buflen,
+                                &bufsize,
+                                pending,
+                                (size_t)matched)) {
             break;
         }
         matched = 0;

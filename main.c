@@ -23,6 +23,7 @@ struct abuf {
 #define ABUF_INIT {NULL, 0, 0}
 
 static void ab_append(struct abuf *ab, const char *s, int len) {
+    if (!ab->b) return;
     if (ab->len + len > ab->cap) {
         int new_cap = ab->cap > 0 ? ab->cap : 256;
         while (new_cap < ab->len + len) new_cap *= 2;
@@ -46,7 +47,9 @@ int get_gutter_width(EditorConfig *E);
 static void update_window_size(EditorConfig *E) {
     struct winsize ws;
 
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 && ws.ws_row > 0) {
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 &&
+                ws.ws_col > 0 && 
+                ws.ws_row > 0) {
         E->width = ws.ws_col;
         E->height = ws.ws_row;
     } else if (E->width <= 0 || E->height <= 0) {
@@ -61,7 +64,9 @@ void delete_row(EditorConfig *E, int at) {
     free(E->rows[at].chars);
 
     if (at < E->numrows - 1) {
-        memmove(&E->rows[at], &E->rows[at + 1], sizeof(erow) * (E->numrows - at - 1));
+        memmove(&E->rows[at],
+                &E->rows[at + 1],
+                sizeof(erow) * (E->numrows - at - 1));
     }
 
     E->numrows--;
@@ -116,7 +121,8 @@ void redraw_screen(EditorConfig *E) {
         if (file_row_idx < E->numrows) {
             char gutter[16];
 
-            int g_len = snprintf(gutter, sizeof(gutter), "%*d ", gutter_w - 1, file_row_idx + 1);
+            int g_len = snprintf(gutter, sizeof(gutter), "%*d ",
+                                 gutter_w - 1, file_row_idx + 1);
             ab_append(&ab, "\x1b[90m", 5); //-gray 
             ab_append(&ab, gutter, g_len);
             ab_append(&ab, "\x1b[0m", 4); //-reset
@@ -198,7 +204,9 @@ void insert_row(EditorConfig *E, int at, const char *s, size_t len) {
     chars[len] = '\0';
 
     if (at < E->numrows) {
-        memmove(&E->rows[at + 1], &E->rows[at], sizeof(erow) * (E->numrows - at));
+        memmove(&E->rows[at + 1],
+                &E->rows[at],
+                sizeof(erow) * (E->numrows - at));
     }
 
     E->rows[at].size = (int)len;
