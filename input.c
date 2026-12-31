@@ -6,10 +6,12 @@
 void move_logic(EditorConfig *E, int key);
 void handle_paste(EditorConfig *E);
 
+/* Return true when c is a word separator in word-delete logic. */
 static inline bool is_sep(char c) {
     return c == ' ' || c == '\t';
 }
 
+/* Return the start column of the word ending before column cx. */
 static int word_left(const char *s, int cx) {
     int x = cx;
     while (x > 0 &&  is_sep(s[x - 1])) x--;
@@ -17,17 +19,18 @@ static int word_left(const char *s, int cx) {
     return x;
 }
 
-void input(EditorConfig *E, int *c, bool *running){
+/* Dispatch one keypress to editing, search, navigation, or commands. */
+void input(EditorConfig *E, int *c, bool *running) {
     int key = *c;
     if (key != CTRL_KEY('f') && key != CTRL_KEY('n') && key != CTRL_KEY('p')) {
         editor_search_clear(E);
     }
     bool printable = isprint((unsigned char)key) != 0;
 
-    bool replaces_selection = (key == BACKSPACE        || 
-                               key == '\b'             || 
+    bool replaces_selection = (key == BACKSPACE        ||
+                               key == '\b'             ||
                                key == DEL_KEY          ||
-                               key == '\r'             || 
+                               key == '\r'             ||
                                key == '\n'             ||
                                key == TAB              ||
                                key == BRACKETED_PASTE  ||
@@ -40,7 +43,7 @@ void input(EditorConfig *E, int *c, bool *running){
         }
     }
 
-    if (key == CTRL_KEY('q')){
+    if (key == CTRL_KEY('q')) {
         if (E->unsaved) {
             char *choice = editor_prompt(E, "Quit without saving? (y/n): ");
             if (choice != NULL && (choice[0] == 'y' || choice[0] == 'Y')) {
@@ -48,32 +51,32 @@ void input(EditorConfig *E, int *c, bool *running){
             }
             if (choice) free(choice);
         } else *running = false;
-        return; 
+        return;
     }
-    
-    if (key == CTRL_KEY('s')){
+
+    if (key == CTRL_KEY('s')) {
         if (editor_save(E)) {
             E->unsaved = false;
         }
         return;
     }
 
-    if (key == CTRL_KEY('f')){
+    if (key == CTRL_KEY('f')) {
         editor_search(E);
         return;
     }
 
-    if (key == CTRL_KEY('n')){
+    if (key == CTRL_KEY('n')) {
         editor_search_move(E, true);
         return;
     }
 
-    if (key == CTRL_KEY('p')){
+    if (key == CTRL_KEY('p')) {
         editor_search_move(E, false);
         return;
     }
 
-    if (key == CTRL_KEY('c')){
+    if (key == CTRL_KEY('c')) {
         if (E->selection_active) {
             editor_copy_selection(E);
             E->selection_active = false;
@@ -119,18 +122,18 @@ void input(EditorConfig *E, int *c, bool *running){
                 if (E->cx < current_row->size) {
                     size_t x = E->cx;
 
-                    while (x < current_row->size && 
-                            ((current_row->chars[x] == ' ' || 
+                    while (x < current_row->size &&
+                            ((current_row->chars[x] == ' ' ||
                               current_row->chars[x] == '\t') ||
-                            !(current_row->chars[x] == ' ' || 
+                            !(current_row->chars[x] == ' ' ||
                               current_row->chars[x] == '\t'))) x++;
 
                     int del_count = x - E->cx;
 
                     if (del_count == 0) del_count = 1;
 
-                    memmove(&current_row->chars[E->cx], 
-                            &current_row->chars[E->cx + del_count], 
+                    memmove(&current_row->chars[E->cx],
+                            &current_row->chars[E->cx + del_count],
                             current_row->size - (E->cx + del_count) + 1);
 
                     current_row->size -= del_count;
@@ -141,13 +144,13 @@ void input(EditorConfig *E, int *c, bool *running){
                     erow *next_row = &E->rows[E->cy + 1];
                     erow *curr_row = &E->rows[E->cy];
                     int new_size = curr_row->size + next_row->size;
-                    char *new_chars = realloc(curr_row->chars, 
+                    char *new_chars = realloc(curr_row->chars,
                                              (size_t)new_size + 1);
 
                     if (new_chars == NULL) break;
                     curr_row->chars = new_chars;
                     curr_row->capacity = new_size + 1;
-                    memcpy(&curr_row->chars[curr_row->size], 
+                    memcpy(&curr_row->chars[curr_row->size],
                                             next_row->chars,
                                             next_row->size);
 
@@ -165,16 +168,16 @@ void input(EditorConfig *E, int *c, bool *running){
                 erow *row = &E->rows[E->cy];
                 if (key == CTRL_KEY('h')) {
                     int x = word_left(row->chars, E->cx);
-                    memmove(row->chars + x, 
-                            row->chars + E->cx, 
+                    memmove(row->chars + x,
+                            row->chars + E->cx,
                             (size_t)row->size - E->cx + 1);
                     row->size -= E->cx - x;
                     E->cx = x;
                     E->unsaved = true;
                     E->hl_dirty = true;
                 } else {
-                    memmove(&row->chars[E->cx - 1], 
-                            &row->chars[E->cx], 
+                    memmove(&row->chars[E->cx - 1],
+                            &row->chars[E->cx],
                             row->size - E->cx + 1);
                     row->size--;
                     E->cx--;
@@ -187,13 +190,13 @@ void input(EditorConfig *E, int *c, bool *running){
                 int target_cx = prev_row->size;
                 int new_size = prev_row->size + curr_row->size;
 
-                char *new_chars = realloc(prev_row->chars, 
+                char *new_chars = realloc(prev_row->chars,
                                          (size_t)new_size + 1);
                 if (new_chars == NULL) break;
                 prev_row->chars = new_chars;
                 prev_row->capacity = new_size + 1;
                 memcpy(&prev_row->chars[prev_row->size],
-                        curr_row->chars, 
+                        curr_row->chars,
                         curr_row->size);
                 prev_row->size = new_size;
                 prev_row->chars[prev_row->size] = '\0';
@@ -213,7 +216,7 @@ void input(EditorConfig *E, int *c, bool *running){
                 current_row->chars = realloc(current_row->chars,
                                              current_row->capacity);
             }
-            memmove(&current_row->chars[E->cx + pad], 
+            memmove(&current_row->chars[E->cx + pad],
                     &current_row->chars[E->cx],
                     current_row->size - E->cx + 1);
             for (int i = 0; i < pad; i++) current_row->chars[E->cx + i] = ' ';
@@ -236,10 +239,10 @@ void input(EditorConfig *E, int *c, bool *running){
                 erow *current_row = &E->rows[E->cy];
                 if (current_row->size + 1 >= current_row->capacity) {
                     current_row->capacity *= 2;
-                    current_row->chars = realloc(current_row->chars, 
+                    current_row->chars = realloc(current_row->chars,
                                                  current_row->capacity);
                 }
-                memmove(&current_row->chars[E->cx + 1], 
+                memmove(&current_row->chars[E->cx + 1],
                         &current_row->chars[E->cx],
                          current_row->size - E->cx + 1);
                 current_row->chars[E->cx] = key;
@@ -253,21 +256,22 @@ void input(EditorConfig *E, int *c, bool *running){
     }
 }
 
+/* Move the cursor according to an arrow key, including word jumps. */
 void move_logic(EditorConfig *E, int key) {
     if (key == CTRL_ARROW_LEFT) {
         if (E->cy < E->numrows && E->cx > 0) {
             erow *row = &E->rows[E->cy];
             int x = E->cx - 1;
             while (x > 0 &&
-                    !(row->chars[x] == ' ' || 
-                      row->chars[x] == '\t') && 
-                     (row->chars[x - 1] == ' ' || 
+                    !(row->chars[x] == ' ' ||
+                      row->chars[x] == '\t') &&
+                     (row->chars[x - 1] == ' ' ||
                       row->chars[x - 1] == '\t')) x--;
-            while (x > 0 && 
+            while (x > 0 &&
                     (row->chars[x - 1] == ' ' ||
                      row->chars[x - 1] == '\t')) x--;
-            while (x > 0 && 
-                    !(row->chars[x - 1] == ' ' || 
+            while (x > 0 &&
+                    !(row->chars[x - 1] == ' ' ||
                       row->chars[x - 1] == '\t')) x--;
             E->cx = x;
         } else if (E->cy > 0) {
@@ -281,11 +285,11 @@ void move_logic(EditorConfig *E, int key) {
             erow *row = &E->rows[E->cy];
             if (E->cx < row->size) {
                 size_t x = E->cx;
-                while (x < row->size && 
+                while (x < row->size &&
                         (row->chars[x] == ' ' ||
                          row->chars[x] == '\t')) x++;
-                while (x < row->size && 
-                        !(row->chars[x] == ' ' || 
+                while (x < row->size &&
+                        !(row->chars[x] == ' ' ||
                           row->chars[x] == '\t')) x++;
                 E->cx = x;
             } else if (E->cy < E->numrows - 1) {
@@ -324,6 +328,7 @@ void move_logic(EditorConfig *E, int key) {
     }
 }
 
+/* Show a status-row prompt and return the entered line, or NULL on Esc. */
 char *editor_prompt(EditorConfig *E, char *prompt) {
     size_t bufsize = 128;
     char *buf = malloc(bufsize);
@@ -344,12 +349,12 @@ char *editor_prompt(EditorConfig *E, char *prompt) {
             free(buf);
             return NULL;
         } else if (ch == '\r') {
-            if (buflen != 0){
+            if (buflen != 0) {
                 printf("\x1b[%zu;1H\x1b[K%s",
-                        E->height, 
+                        E->height,
                         "                             ");
                 fflush(stdout);
-                return buf; 
+                return buf;
             }
         } else if (isprint((unsigned char)ch) && ch < 128) {
             if (buflen + 1 >= bufsize) {
@@ -362,6 +367,7 @@ char *editor_prompt(EditorConfig *E, char *prompt) {
     }
 }
 
+/* Insert len bytes of pasted text at the cursor, splitting on newlines. */
 void editorInsertString(EditorConfig *E, char *s, int len) {
     bool last_was_cr = false;
 
@@ -395,7 +401,7 @@ void editorInsertString(EditorConfig *E, char *s, int len) {
         }
 
         memmove(&row->chars[E->cx + 1],
-                &row->chars[E->cx], 
+                &row->chars[E->cx],
                 row->size - E->cx + 1);
         row->chars[E->cx] = s[i];
         E->cx++;
@@ -403,8 +409,9 @@ void editorInsertString(EditorConfig *E, char *s, int len) {
     }
 }
 
-static bool paste_buffer_append(char **buf, 
-                                size_t *buflen, 
+/* Grow a paste buffer if needed and append len bytes of data. */
+static bool paste_buffer_append(char **buf,
+                                size_t *buflen,
                                 size_t *bufsize,
                                 const char *data,
                                 size_t len) {
@@ -423,6 +430,7 @@ static bool paste_buffer_append(char **buf,
     return true;
 }
 
+/* Read bracketed paste data until the end marker and insert it. */
 void handle_paste(EditorConfig *E) {
     static const char paste_end[] = "\x1b[201~";
     size_t bufsize = 12000;

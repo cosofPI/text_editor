@@ -10,6 +10,7 @@ bool running = true;
 
 static volatile sig_atomic_t winch_flag = 0;
 
+/* Record a terminal resize for handling on the next loop iteration. */
 static void handle_winch(int sig) {
     (void)sig;
     winch_flag = 1;
@@ -23,6 +24,7 @@ struct abuf {
 
 #define ABUF_INIT {NULL, 0, 0}
 
+/* Append len bytes from s to a growable output buffer. */
 static void ab_append(struct abuf *ab, const char *s, int len) {
     // if (!ab->b) return; // return err to built in err system
     if (ab->len + len > ab->cap) {
@@ -31,7 +33,7 @@ static void ab_append(struct abuf *ab, const char *s, int len) {
         while (new_cap < ab->len + len) new_cap *= 2;
 
         char *new = realloc(ab->b, (size_t)new_cap);
-        if (new == NULL) return; //return err
+        if (new == NULL) return; // return err
         ab->b = new;
         ab->cap = new_cap;
     }
@@ -40,18 +42,20 @@ static void ab_append(struct abuf *ab, const char *s, int len) {
     ab->len += len;
 }
 
+/* Free the backing storage of an output buffer. */
 static void ab_free(struct abuf *ab) {
     free(ab->b);
 }
 
 int get_gutter_width(EditorConfig *E);
 
+/* Read the terminal size, falling back to 80x24 when unavailable. */
 static void update_window_size(EditorConfig *E) {
     struct winsize ws;
 
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 &&
-                ws.ws_col > 0 && 
-                ws.ws_row > 0) {
+        ws.ws_col > 0 &&
+        ws.ws_row > 0) {
         E->width = ws.ws_col;
         E->height = ws.ws_row;
     } else if (E->width <= 0 || E->height <= 0) {
@@ -60,6 +64,7 @@ static void update_window_size(EditorConfig *E) {
     }
 }
 
+/* Remove the row at index at and shift later rows up. */
 void delete_row(EditorConfig *E, size_t at) {
     if (at >= E->numrows) return;
 
@@ -74,6 +79,7 @@ void delete_row(EditorConfig *E, size_t at) {
     E->numrows--;
 }
 
+/* Shrink the row array back to the exact number of live rows. */
 void editor_shrink_rows(EditorConfig *E) {
     if (E->numrows <= 0 || E->rows_capacity <= E->numrows) return;
 
@@ -84,6 +90,7 @@ void editor_shrink_rows(EditorConfig *E) {
     }
 }
 
+/* Adjust start_row and start_col so the cursor stays visible. */
 void editor_scroll(EditorConfig *E) {
     int draw_height = E->height - 2;
     int gutter_w = get_gutter_width(E);
@@ -104,6 +111,7 @@ void editor_scroll(EditorConfig *E) {
     }
 }
 
+/* Redraw the viewport with gutter, syntax colors, selection, and search. */
 void redraw_screen(EditorConfig *E) {
     update_window_size(E);
     editor_scroll(E);
@@ -155,14 +163,18 @@ void redraw_screen(EditorConfig *E) {
 
                     if (color != HL_NORMAL) {
                         size_t sgr_len = 0;
-                        const char *sgr = editor_highlight_sgr(color, &sgr_len);
+                        const char *sgr =
+                            editor_highlight_sgr(color, &sgr_len);
                         ab_append(&ab, sgr, (int)sgr_len);
                     }
-                    if (mark == SEARCH_MARK_OTHER) ab_append(&ab, "\x1b[1;4m", 6);
+                    if (mark == SEARCH_MARK_OTHER) {
+                        ab_append(&ab, "\x1b[1;4m", 6);
+                    }
                     if (mark == SEARCH_MARK_CURRENT || sel) {
                         ab_append(&ab, "\x1b[7m", 4);
                     }
-                    ab_append(&ab, &row->chars[E->start_col + i], (int)(j - i));
+                    ab_append(&ab, &row->chars[E->start_col + i],
+                              (int)(j - i));
                     if (color != HL_NORMAL || mark != 0 || sel) {
                         ab_append(&ab, "\x1b[0m", 4);
                     }
@@ -181,7 +193,8 @@ void redraw_screen(EditorConfig *E) {
     size_t screen_x = (E->cx - E->start_col) + gutter_w + 1;
     if (screen_y < 1) screen_y = 1;
     if (screen_x < 1) screen_x = 1;
-    int clen = snprintf(buf, sizeof(buf), "\x1b[%zu;%zuH", screen_y, screen_x);
+    int clen = snprintf(buf, sizeof(buf), "\x1b[%zu;%zuH",
+                        screen_y, screen_x);
     ab_append(&ab, buf, clen);
 
     ab_append(&ab, "\x1b[?25h", 6); // show cursor
@@ -190,6 +203,7 @@ void redraw_screen(EditorConfig *E) {
     fflush(stdout);
 }
 
+/* Grow the row array geometrically to hold at least needed rows. */
 static void ensure_row_capacity(EditorConfig *E, size_t needed) {
     if (needed <= E->rows_capacity) return;
 
@@ -198,7 +212,8 @@ static void ensure_row_capacity(EditorConfig *E, size_t needed) {
 
     erow *tmp = realloc(E->rows, sizeof(erow) * (size_t)new_cap);
     if (tmp == NULL) {
-        fprintf(stderr, "Failed to allocate additional memory for new line.\n");
+        fprintf(stderr,
+                "Failed to allocate additional memory for new line.\n");
         exit(1);
     }
 
@@ -206,6 +221,7 @@ static void ensure_row_capacity(EditorConfig *E, size_t needed) {
     E->rows_capacity = new_cap;
 }
 
+/* Insert an empty row after the current row and move the cursor there. */
 void add_row(EditorConfig *E) {
     if (E->numrows == 0) {
         insert_row(E, 0, "", 0);
@@ -219,6 +235,7 @@ void add_row(EditorConfig *E) {
     E->cx = 0;
 }
 
+/* Insert len bytes of s as a new row at index at. */
 void insert_row(EditorConfig *E, size_t at, const char *s, size_t len) {
     if (at > E->numrows) return;
 
@@ -245,7 +262,8 @@ void insert_row(EditorConfig *E, size_t at, const char *s, size_t len) {
     E->numrows++;
 }
 
-void break_into_newline(EditorConfig *E){
+/* Split the current row at the cursor into two rows. */
+void break_into_newline(EditorConfig *E) {
     erow *current_row = &E->rows[E->cy];
 
     int right_len = current_row->size - E->cx;
@@ -257,7 +275,8 @@ void break_into_newline(EditorConfig *E){
     memcpy(right, &current_row->chars[E->cx], right_len);
     right[right_len] = '\0';
 
-    current_row->chars[E->cx] = '\0'; current_row->size = E->cx;
+    current_row->chars[E->cx] = '\0';
+    current_row->size = E->cx;
 
     insert_row(E, E->cy + 1, right, right_len);
     free(right);
@@ -266,6 +285,7 @@ void break_into_newline(EditorConfig *E){
     E->cx = 0;
 }
 
+/* Load a file into the row buffer, replacing an empty initial row. */
 void open_file(EditorConfig *E, char *filename) {
     free(E->filename);
     E->filename = strdup(filename);
@@ -288,11 +308,11 @@ void open_file(EditorConfig *E, char *filename) {
     }
 
     while ((linelen = getline(&line, &linecap, fp)) != -1) {
-        while (linelen > 0 && (line[linelen - 1] == '\n' || 
+        while (linelen > 0 && (line[linelen - 1] == '\n' ||
                                line[linelen - 1] == '\r')) {
             linelen--;
         }
-        
+
         insert_row(E, E->numrows, line, linelen);
     }
 
@@ -304,6 +324,7 @@ void open_file(EditorConfig *E, char *filename) {
     }
 }
 
+/* Return the printed width of the line-number gutter. */
 int get_gutter_width(EditorConfig *E) {
     int lines = E->numrows;
     int width = 0;
@@ -315,12 +336,13 @@ int get_gutter_width(EditorConfig *E) {
     return width + 1;
 }
 
-int main(int argc, char **argv){
+/* Initialize the editor, open an optional file, and run the input loop. */
+int main(int argc, char **argv) {
     enableRawMode();
     clear_screen();
 
     EditorConfig E = {0};
-    
+
     E.numrows = 1;
     E.rows_capacity = 1;
     E.rows = calloc(1, sizeof(erow));

@@ -1,10 +1,12 @@
 #include "shared.h"
 #include <stddef.h>
 
+/* Return true when (ay, ax) comes before (by, bx) in row-major order. */
 static bool pos_less(int ay, int ax, int by, int bx) {
     return ay < by || (ay == by && ax < bx);
 }
 
+/* Return true when (x, y) lies inside the active selection range. */
 bool is_selected(EditorConfig *E, size_t x, size_t y) {
     if (!E->selection_active) return false;
 
@@ -17,6 +19,7 @@ bool is_selected(EditorConfig *E, size_t x, size_t y) {
            pos_less(y, x, E->sel_anchor_y, E->sel_anchor_x);
 }
 
+/* Write the ordered start and end positions of the active selection. */
 void get_selection_range(EditorConfig *E, int *sx, int *sy, int *ex, int *ey) {
     if (!pos_less(E->cy, E->cx, E->sel_anchor_y, E->sel_anchor_x)) {
         *sx = E->sel_anchor_x; *sy = E->sel_anchor_y;
@@ -27,6 +30,7 @@ void get_selection_range(EditorConfig *E, int *sx, int *sy, int *ex, int *ey) {
     }
 }
 
+/* Remove the selected text and clear the selection. */
 void editor_delete_selection(EditorConfig *E) {
     if (!E->selection_active) return;
 
@@ -38,7 +42,7 @@ void editor_delete_selection(EditorConfig *E) {
         int bytes_to_delete = ex - sx;
         memmove(&row->chars[sx], &row->chars[ex], row->size - ex + 1);
         row->size -= bytes_to_delete;
-    } 
+    }
     else {
         erow *start_row = &E->rows[sy];
         erow *end_row = &E->rows[ey];
@@ -53,11 +57,11 @@ void editor_delete_selection(EditorConfig *E) {
         }
         start_row->chars = new_chars;
         start_row->capacity = new_cap;
-        
+
         if (end_part_len > 0) {
             memcpy(&start_row->chars[sx], &end_row->chars[ex], end_part_len);
         }
-        
+
         start_row->size = sx + end_part_len;
         start_row->chars[start_row->size] = '\0';
 
@@ -76,6 +80,7 @@ void editor_delete_selection(EditorConfig *E) {
     E->hl_dirty = true;
 }
 
+/* Allocate and return the selected text, or NULL when empty. */
 char *editor_get_selection_text(EditorConfig *E, size_t *len_out) {
     if (!E->selection_active) {
         if (len_out) *len_out = 0;

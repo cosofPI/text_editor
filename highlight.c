@@ -1,11 +1,13 @@
 #include "shared.h"
 
+/* Per-row syntax state bits carried across lines. */
 enum {
     C_BLOCK_COMMENT = 1 << 0,
     PY_TRIPLE_SINGLE = 1,
     PY_TRIPLE_DOUBLE = 2,
 };
 
+/* Languages with dedicated tokenizers. */
 typedef enum {
     LANG_NONE,
     LANG_C,
@@ -64,6 +66,7 @@ static const char *const json_literals[] = {
     NULL,
 };
 
+/* Return true when the len-byte word s matches an entry in list. */
 static bool match_word(const char *s, size_t len, const char *const *list) {
     for (size_t i = 0; list[i] != NULL; i++) {
         if (strlen(list[i]) == len && memcmp(s, list[i], len) == 0) {
@@ -73,6 +76,7 @@ static bool match_word(const char *s, size_t len, const char *const *list) {
     return false;
 }
 
+/* Paint columns [from, to) of the visible slice with color. */
 static void paint(unsigned char *out, size_t start_col, size_t len,
                   size_t from, size_t to, unsigned char color) {
     if (out == NULL) return;
@@ -83,6 +87,7 @@ static void paint(unsigned char *out, size_t start_col, size_t len,
     }
 }
 
+/* Return true when name ends with suffix, ignoring ASCII case. */
 static bool suffix_ci(const char *name, const char *suffix) {
     size_t nl = strlen(name);
     size_t sl = strlen(suffix);
@@ -90,13 +95,14 @@ static bool suffix_ci(const char *name, const char *suffix) {
 
     const char *tail = name + nl - sl;
     for (size_t i = 0; i < sl; i++) {
-        if (tolower((unsigned char)tail[i]) != tolower((unsigned char)suffix[i])) {
-            return false;
-        }
+        int a = tolower((unsigned char)tail[i]);
+        int b = tolower((unsigned char)suffix[i]);
+        if (a != b) return false;
     }
     return true;
 }
 
+/* Detect Python or shell from a shebang on the first row. */
 static SyntaxLang detect_shebang(const EditorConfig *E) {
     if (E->numrows == 0) return LANG_NONE;
     const erow *row = &E->rows[0];
@@ -112,19 +118,26 @@ static SyntaxLang detect_shebang(const EditorConfig *E) {
     return LANG_NONE;
 }
 
+/* Detect the language from the filename extension, then shebang. */
 static SyntaxLang detect_lang(const EditorConfig *E) {
     if (E->filename != NULL) {
         if (suffix_ci(E->filename, ".c") || suffix_ci(E->filename, ".h") ||
-            suffix_ci(E->filename, ".cc") || suffix_ci(E->filename, ".cpp") ||
-            suffix_ci(E->filename, ".cxx") || suffix_ci(E->filename, ".hpp") ||
-            suffix_ci(E->filename, ".hh") || suffix_ci(E->filename, ".hxx")) {
+            suffix_ci(E->filename, ".cc") ||
+            suffix_ci(E->filename, ".cpp") ||
+            suffix_ci(E->filename, ".cxx") ||
+            suffix_ci(E->filename, ".hpp") ||
+            suffix_ci(E->filename, ".hh") ||
+            suffix_ci(E->filename, ".hxx")) {
             return LANG_C;
         }
-        if (suffix_ci(E->filename, ".py") || suffix_ci(E->filename, ".pyw")) {
+        if (suffix_ci(E->filename, ".py") ||
+            suffix_ci(E->filename, ".pyw")) {
             return LANG_PYTHON;
         }
-        if (suffix_ci(E->filename, ".sh") || suffix_ci(E->filename, ".bash") ||
-            suffix_ci(E->filename, ".zsh") || suffix_ci(E->filename, ".ksh")) {
+        if (suffix_ci(E->filename, ".sh") ||
+            suffix_ci(E->filename, ".bash") ||
+            suffix_ci(E->filename, ".zsh") ||
+            suffix_ci(E->filename, ".ksh")) {
             return LANG_SHELL;
         }
         if (suffix_ci(E->filename, ".json")) return LANG_JSON;
@@ -132,8 +145,10 @@ static SyntaxLang detect_lang(const EditorConfig *E) {
     return detect_shebang(E);
 }
 
+/* Color one C/C++ row and return the syntax state at the next row. */
 static unsigned char scan_c(const char *s, size_t size, unsigned char state,
-                            unsigned char *out, size_t start_col, size_t len) {
+                            unsigned char *out, size_t start_col,
+                            size_t len) {
     size_t i = 0;
     bool line_start = true;
 
@@ -232,10 +247,16 @@ static unsigned char scan_c(const char *s, size_t size, unsigned char state,
         }
         if (isalpha((unsigned char)c) || c == '_') {
             size_t start = i++;
-            while (i < size && (isalnum((unsigned char)s[i]) || s[i] == '_')) i++;
+            while (i < size &&
+                   (isalnum((unsigned char)s[i]) || s[i] == '_')) {
+                i++;
+            }
             unsigned char color = HL_NORMAL;
-            if (match_word(s + start, i - start, c_keywords)) color = HL_KEYWORD;
-            else if (match_word(s + start, i - start, c_types)) color = HL_TYPE;
+            if (match_word(s + start, i - start, c_keywords)) {
+                color = HL_KEYWORD;
+            } else if (match_word(s + start, i - start, c_types)) {
+                color = HL_TYPE;
+            }
             paint(out, start_col, len, start, i, color);
             continue;
         }
@@ -244,8 +265,11 @@ static unsigned char scan_c(const char *s, size_t size, unsigned char state,
     return state;
 }
 
-static unsigned char scan_python(const char *s, size_t size, unsigned char state,
-                                 unsigned char *out, size_t start_col, size_t len) {
+/* Color one Python row and return triple-quote state for the next row. */
+static unsigned char scan_python(const char *s, size_t size,
+                                 unsigned char state,
+                                 unsigned char *out, size_t start_col,
+                                 size_t len) {
     size_t i = 0;
 
     while (i < size) {
@@ -257,7 +281,8 @@ static unsigned char scan_python(const char *s, size_t size, unsigned char state
                     i += 2;
                     continue;
                 }
-                if (s[i] == q && i + 2 < size && s[i + 1] == q && s[i + 2] == q) {
+                if (s[i] == q && i + 2 < size &&
+                    s[i + 1] == q && s[i + 2] == q) {
                     i += 3;
                     state = 0;
                     break;
@@ -283,7 +308,8 @@ static unsigned char scan_python(const char *s, size_t size, unsigned char state
                     i += 2;
                     continue;
                 }
-                if (s[i] == c && i + 2 < size && s[i + 1] == c && s[i + 2] == c) {
+                if (s[i] == c && i + 2 < size &&
+                    s[i + 1] == c && s[i + 2] == c) {
                     i += 3;
                     state = 0;
                     break;
@@ -324,10 +350,16 @@ static unsigned char scan_python(const char *s, size_t size, unsigned char state
         }
         if (isalpha((unsigned char)c) || c == '_') {
             size_t start = i++;
-            while (i < size && (isalnum((unsigned char)s[i]) || s[i] == '_')) i++;
+            while (i < size &&
+                   (isalnum((unsigned char)s[i]) || s[i] == '_')) {
+                i++;
+            }
             unsigned char color = HL_NORMAL;
-            if (match_word(s + start, i - start, py_keywords)) color = HL_KEYWORD;
-            else if (match_word(s + start, i - start, py_types)) color = HL_TYPE;
+            if (match_word(s + start, i - start, py_keywords)) {
+                color = HL_KEYWORD;
+            } else if (match_word(s + start, i - start, py_types)) {
+                color = HL_TYPE;
+            }
             paint(out, start_col, len, start, i, color);
             continue;
         }
@@ -336,8 +368,11 @@ static unsigned char scan_python(const char *s, size_t size, unsigned char state
     return state;
 }
 
-static unsigned char scan_shell(const char *s, size_t size, unsigned char state,
-                                unsigned char *out, size_t start_col, size_t len) {
+/* Color one shell row, returning state unchanged. */
+static unsigned char scan_shell(const char *s, size_t size,
+                                unsigned char state,
+                                unsigned char *out, size_t start_col,
+                                size_t len) {
     (void)state;
     size_t i = 0;
     bool at_word_start = true;
@@ -377,8 +412,12 @@ static unsigned char scan_shell(const char *s, size_t size, unsigned char state,
                 i++;
                 while (i < size && s[i] != '}') i++;
                 if (i < size) i++;
-            } else if (i < size && (isalpha((unsigned char)s[i]) || s[i] == '_')) {
-                while (i < size && (isalnum((unsigned char)s[i]) || s[i] == '_')) i++;
+            } else if (i < size &&
+                       (isalpha((unsigned char)s[i]) || s[i] == '_')) {
+                while (i < size &&
+                       (isalnum((unsigned char)s[i]) || s[i] == '_')) {
+                    i++;
+                }
             } else if (i < size && isdigit((unsigned char)s[i])) {
                 while (i < size && isdigit((unsigned char)s[i])) i++;
             }
@@ -395,8 +434,12 @@ static unsigned char scan_shell(const char *s, size_t size, unsigned char state,
         }
         if (isalpha((unsigned char)c) || c == '_') {
             size_t start = i++;
-            while (i < size && (isalnum((unsigned char)s[i]) || s[i] == '_')) i++;
-            if (at_word_start && match_word(s + start, i - start, sh_keywords)) {
+            while (i < size &&
+                   (isalnum((unsigned char)s[i]) || s[i] == '_')) {
+                i++;
+            }
+            if (at_word_start &&
+                match_word(s + start, i - start, sh_keywords)) {
                 paint(out, start_col, len, start, i, HL_KEYWORD);
             }
             at_word_start = false;
@@ -409,8 +452,11 @@ static unsigned char scan_shell(const char *s, size_t size, unsigned char state,
     return state;
 }
 
-static unsigned char scan_json(const char *s, size_t size, unsigned char state,
-                               unsigned char *out, size_t start_col, size_t len) {
+/* Color one JSON row, distinguishing keys, strings, numbers, literals. */
+static unsigned char scan_json(const char *s, size_t size,
+                               unsigned char state,
+                               unsigned char *out, size_t start_col,
+                               size_t len) {
     (void)state;
     size_t i = 0;
 
@@ -460,25 +506,32 @@ static unsigned char scan_json(const char *s, size_t size, unsigned char state,
     return state;
 }
 
+/* Dispatch one row to the tokenizer for lang, returning the next state. */
 static unsigned char scan_row(SyntaxLang lang, const erow *row,
                               unsigned char state,
-                              unsigned char *out, size_t start_col, size_t len) {
+                              unsigned char *out, size_t start_col,
+                              size_t len) {
     if (row->chars == NULL || row->size == 0) return state;
 
     switch (lang) {
         case LANG_C:
-            return scan_c(row->chars, row->size, state, out, start_col, len);
+            return scan_c(row->chars, row->size, state,
+                          out, start_col, len);
         case LANG_PYTHON:
-            return scan_python(row->chars, row->size, state, out, start_col, len);
+            return scan_python(row->chars, row->size, state,
+                               out, start_col, len);
         case LANG_SHELL:
-            return scan_shell(row->chars, row->size, state, out, start_col, len);
+            return scan_shell(row->chars, row->size, state,
+                              out, start_col, len);
         case LANG_JSON:
-            return scan_json(row->chars, row->size, state, out, start_col, len);
+            return scan_json(row->chars, row->size, state,
+                             out, start_col, len);
         default:
             return state;
     }
 }
 
+/* Recompute per-row syntax state when the buffer has changed. */
 void editor_highlight_update(EditorConfig *E) {
     if (!E->hl_dirty) return;
 
@@ -491,16 +544,18 @@ void editor_highlight_update(EditorConfig *E) {
     E->hl_dirty = false;
 }
 
+/* Fill out with color classes for the visible slice of file_row. */
 void editor_highlight_row(const EditorConfig *E, size_t file_row,
                           size_t start_col, unsigned char *out, size_t len) {
     if (out == NULL || len == 0 || file_row >= E->numrows) return;
-    if (out != NULL) memset(out, HL_NORMAL, len);
+    memset(out, HL_NORMAL, len);
 
     SyntaxLang lang = detect_lang(E);
     (void)scan_row(lang, &E->rows[file_row],
                    E->rows[file_row].hl_state, out, start_col, len);
 }
 
+/* Return the ANSI SGR sequence for a color class and its length. */
 const char *editor_highlight_sgr(unsigned char color, size_t *len) {
     const char *sgr = "\x1b[0m";
     switch (color) {

@@ -1,5 +1,6 @@
 #include "shared.h"
 
+/* Find the first occurrence of needle in row within [from, to). */
 static bool find_in_row(const erow *row, size_t from, size_t to,
                         const char *needle, size_t nlen, size_t *col_out) {
     if (row->chars == NULL || nlen == 0 || nlen > to || from > to - nlen) {
@@ -14,8 +15,10 @@ static bool find_in_row(const erow *row, size_t from, size_t to,
     return false;
 }
 
+/* Find the last occurrence of needle in row within [from, to). */
 static bool find_last_in_row(const erow *row, size_t from, size_t to,
-                             const char *needle, size_t nlen, size_t *col_out) {
+                             const char *needle, size_t nlen,
+                             size_t *col_out) {
     if (row->chars == NULL || nlen == 0 || nlen > to || from > to - nlen) {
         return false;
     }
@@ -29,8 +32,9 @@ static bool find_last_in_row(const erow *row, size_t from, size_t to,
     return false;
 }
 
-static bool find_next(const EditorConfig *E, size_t start_row, size_t start_col,
-                      const char *needle, size_t nlen,
+/* Find the next match at or after (start_row, start_col), if any. */
+static bool find_next(const EditorConfig *E, size_t start_row,
+                      size_t start_col, const char *needle, size_t nlen,
                       size_t *out_row, size_t *out_col) {
     if (E->numrows == 0 || start_row >= E->numrows) return false;
     for (size_t y = start_row; y < E->numrows; y++) {
@@ -44,13 +48,15 @@ static bool find_next(const EditorConfig *E, size_t start_row, size_t start_col,
     return false;
 }
 
-static bool find_prev(const EditorConfig *E, size_t start_row, size_t start_col,
-                      const char *needle, size_t nlen,
+/* Find the previous match at or before (start_row, start_col). */
+static bool find_prev(const EditorConfig *E, size_t start_row,
+                      size_t start_col, const char *needle, size_t nlen,
                       size_t *out_row, size_t *out_col) {
     if (E->numrows == 0 || start_row >= E->numrows) return false;
     for (size_t y = start_row + 1; y-- > 0; ) {
         size_t to = (y == start_row) ? start_col : E->rows[y].size;
-        if (find_last_in_row(&E->rows[y], 0, to, needle, nlen, out_col)) {
+        if (find_last_in_row(&E->rows[y], 0, to,
+                             needle, nlen, out_col)) {
             *out_row = y;
             return true;
         }
@@ -58,8 +64,9 @@ static bool find_prev(const EditorConfig *E, size_t start_row, size_t start_col,
     return false;
 }
 
-static void count_matches(const EditorConfig *E, const char *needle, size_t nlen,
-                          size_t cur_row, size_t cur_col,
+/* Count all matches and report the index of the match at (cur_row, cur_col). */
+static void count_matches(const EditorConfig *E, const char *needle,
+                          size_t nlen, size_t cur_row, size_t cur_col,
                           size_t *count_out, size_t *index_out) {
     size_t count = 0;
     size_t index = 0;
@@ -76,6 +83,7 @@ static void count_matches(const EditorConfig *E, const char *needle, size_t nlen
     *index_out = index;
 }
 
+/* Print the match count and current match index on the status row. */
 static void editor_search_status(const EditorConfig *E) {
     const SearchState *S = &E->search;
     printf("\x1b[%zu;1H\x1b[K%zu occurrence%s (%zu/%zu): \"%s\"",
@@ -84,6 +92,7 @@ static void editor_search_status(const EditorConfig *E) {
     fflush(stdout);
 }
 
+/* Drop the active search query and clear the search status row. */
 void editor_search_clear(EditorConfig *E) {
     SearchState *S = &E->search;
     if (S->query == NULL) return;
@@ -100,6 +109,7 @@ void editor_search_clear(EditorConfig *E) {
     fflush(stdout);
 }
 
+/* Prompt for a query, jump to the next occurrence, and store match state. */
 void editor_search(EditorConfig *E) {
     char *query = editor_prompt(E, "Search: ");
     if (query == NULL) return;
@@ -113,7 +123,8 @@ void editor_search(EditorConfig *E) {
     editor_search_clear(E);
 
     size_t start_row = E->cy;
-    size_t start_col = E->cx < E->rows[E->cy].size ? E->cx + 1 : E->rows[E->cy].size;
+    size_t row_size = E->rows[E->cy].size;
+    size_t start_col = E->cx < row_size ? E->cx + 1 : row_size;
     size_t row = 0;
     size_t col = 0;
     bool found = find_next(E, start_row, start_col, query, qlen, &row, &col);
@@ -140,6 +151,7 @@ void editor_search(EditorConfig *E) {
     editor_search_status(E);
 }
 
+/* Move the cursor to the next or previous match, wrapping at the ends. */
 void editor_search_move(EditorConfig *E, bool forward) {
     SearchState *S = &E->search;
     if (S->query == NULL || S->count == 0) return;
@@ -174,6 +186,7 @@ void editor_search_move(EditorConfig *E, bool forward) {
     editor_search_status(E);
 }
 
+/* Mark search hit columns in a visible slice: 0 none, 1 other, 2 current. */
 void editor_search_marks(const EditorConfig *E, size_t file_row,
                          size_t start_col, unsigned char *marks, size_t len) {
     memset(marks, 0, len);
@@ -183,6 +196,7 @@ void editor_search_marks(const EditorConfig *E, size_t file_row,
     const erow *row = &E->rows[file_row];
     if (row->chars == NULL || row->size < S->len) return;
 
+    size_t slice_end = start_col + len;
     for (size_t x = 0; x <= row->size - S->len; x++) {
         if (memcmp(row->chars + x, S->query, S->len) != 0) continue;
 
@@ -190,9 +204,10 @@ void editor_search_marks(const EditorConfig *E, size_t file_row,
                                  ? SEARCH_MARK_CURRENT
                                  : SEARCH_MARK_OTHER;
         size_t from = x > start_col ? x : start_col;
-        size_t end = x + S->len < start_col + len ? x + S->len : start_col + len;
+        size_t end = x + S->len < slice_end ? x + S->len : slice_end;
         for (size_t c = from; c < end; c++) {
-            if (mark == SEARCH_MARK_CURRENT || marks[c - start_col] != SEARCH_MARK_CURRENT) {
+            if (mark == SEARCH_MARK_CURRENT ||
+                marks[c - start_col] != SEARCH_MARK_CURRENT) {
                 marks[c - start_col] = mark;
             }
         }

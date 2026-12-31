@@ -8,23 +8,26 @@
 
 static struct termios orig_termios;
 
+/* Restore the terminal and re-raise a fatal signal with default handling. */
 static void handle_fatal_signal(int sig) {
     disableRawMode();
     signal(sig, SIG_DFL);
     raise(sig);
 }
 
+/* Restore original terminal settings and disable bracketed paste. */
 void disableRawMode(void) {
     fflush(stdout);
-    tcsetattr(STDIN_FILENO,TCSAFLUSH,&orig_termios);
-        write(STDOUT_FILENO, "\x1b[?2004l", 8);
+    tcsetattr(STDIN_FILENO, TCSAFLUSH, &orig_termios);
+    write(STDOUT_FILENO, "\x1b[?2004l", 8);
 }
 
+/* Put stdin into raw mode, install signal cleanup, enable bracketed paste. */
 void enableRawMode(void) {
     struct termios raw;
 
     if (!isatty(STDIN_FILENO)) exit(1);
-    if (tcgetattr(STDIN_FILENO,&orig_termios) == -1) exit(1);
+    if (tcgetattr(STDIN_FILENO, &orig_termios) == -1) exit(1);
     atexit(disableRawMode);
     signal(SIGINT, handle_fatal_signal);
     signal(SIGTERM, handle_fatal_signal);
@@ -40,14 +43,16 @@ void enableRawMode(void) {
     raw.c_cc[VMIN] = 0;
     raw.c_cc[VTIME] = 1;
 
-    if (tcsetattr(STDIN_FILENO,TCSAFLUSH,&raw) < 0) exit(1);
+    if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) < 0) exit(1);
     write(STDOUT_FILENO, "\x1b[?2004h", 8);
 }
 
+/* Clear the terminal screen and move the cursor home. */
 void clear_screen(void) {
     write(STDOUT_FILENO, "\x1b[2J\x1b[H", 7);
 }
 
+/* Read one key, decoding escape sequences into editorKey values. */
 int editor_readKey(void) {
     int nread;
     char c;
@@ -62,11 +67,11 @@ int editor_readKey(void) {
 
         if (seq[0] == '[') {
             if (seq[1] == '2' && read(STDIN_FILENO, &seq[2], 2) == 2) {
-                 if (seq[2] == '0' && 
-                     seq[3] == '0' && 
-                     read(STDIN_FILENO, &seq[4], 1) == 1) {
-                     if (seq[4] == '~') return BRACKETED_PASTE;
-                 }
+                if (seq[2] == '0' &&
+                    seq[3] == '0' &&
+                    read(STDIN_FILENO, &seq[4], 1) == 1) {
+                    if (seq[4] == '~') return BRACKETED_PASTE;
+                }
             }
 
             if (seq[1] >= '0' && seq[1] <= '9') {
@@ -96,8 +101,8 @@ int editor_readKey(void) {
                 if (seq[2] == '~') {
                     if (seq[1] == '3') return DEL_KEY;
                 }
-                if (seq[1] == '3' && 
-                    seq[2] == ';' && 
+                if (seq[1] == '3' &&
+                    seq[2] == ';' &&
                     read(STDIN_FILENO, &seq[3], 1) == 1 &&
                     seq[3] == '5' &&
                     read(STDIN_FILENO, &seq[4], 1) == 1 &&
@@ -118,6 +123,7 @@ int editor_readKey(void) {
     return c;
 }
 
+/* Free all editor allocations, including search state and row text. */
 void editor_free(EditorConfig *E) {
     editor_search_clear(E);
 
@@ -140,6 +146,7 @@ void editor_free(EditorConfig *E) {
     E->rows_capacity = 0;
 }
 
+/* Join all rows with newlines into a newly allocated buffer. */
 char *editor_rows_to_string(EditorConfig *E, size_t *buflen) {
     size_t total_len = 0;
     size_t j;
@@ -166,6 +173,7 @@ char *editor_rows_to_string(EditorConfig *E, size_t *buflen) {
     return buf;
 }
 
+/* Save the buffer to disk via a temporary file; prompt for a name if needed. */
 bool editor_save(EditorConfig *E) {
     bool prompted = false;
 
@@ -192,7 +200,8 @@ bool editor_save(EditorConfig *E) {
     }
 
     char tmp_name[256];
-    int name_len = snprintf(tmp_name, sizeof(tmp_name), "%s.tmp", E->filename);
+    int name_len = snprintf(tmp_name, sizeof(tmp_name), "%s.tmp",
+                            E->filename);
     bool saved = false;
 
     if (name_len > 0 && (size_t)name_len < sizeof(tmp_name)) {
@@ -213,7 +222,8 @@ bool editor_save(EditorConfig *E) {
 
     if (saved) {
         E->hl_dirty = true;
-        printf("\x1b[%zu;1H\x1b[K%zu bytes written to disk", E->height, len);
+        printf("\x1b[%zu;1H\x1b[K%zu bytes written to disk",
+               E->height, len);
         fflush(stdout);
         sleep(1);
         return true;
@@ -231,6 +241,7 @@ bool editor_save(EditorConfig *E) {
     return false;
 }
 
+/* Pipe selected text to a system clipboard command and report success. */
 static bool copy_via_command(const char *cmd, const char *text, int len) {
     FILE *f = popen(cmd, "w");
     if (f == NULL) return false;
@@ -240,6 +251,7 @@ static bool copy_via_command(const char *cmd, const char *text, int len) {
     return written && status == 0;
 }
 
+/* Copy the active selection to the first available system clipboard. */
 void editor_copy_selection(EditorConfig *E) {
     size_t len = 0;
     char *text = editor_get_selection_text(E, &len);
@@ -249,8 +261,10 @@ void editor_copy_selection(EditorConfig *E) {
     }
 
     if (copy_via_command("wl-copy 2>/dev/null", text, len) ||
-        copy_via_command("xclip -selection clipboard 2>/dev/null", text, len) ||
-        copy_via_command("xsel --clipboard --input 2>/dev/null", text, len)) {
+        copy_via_command("xclip -selection clipboard 2>/dev/null",
+                         text, len) ||
+        copy_via_command("xsel --clipboard --input 2>/dev/null",
+                         text, len)) {
         free(text);
         return;
     }
