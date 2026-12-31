@@ -4,7 +4,7 @@ CFLAGS = -Os -flto -ffunction-sections -fdata-sections \
          -fno-stack-protector -Wall -Wextra
 
 TARGET = typr
-SRC = main.c core.c input.c selection.c
+SRC = main.c core.c input.c selection.c highlight.c search.c
 HDR = $(wildcard *.h)
 DEBUG = debug.c
 RUN_ARGS := $(filter-out run all debug memory clean,$(MAKECMDGOALS))

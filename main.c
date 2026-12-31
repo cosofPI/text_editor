@@ -1,5 +1,6 @@
 #include "shared.h"
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,13 +24,14 @@ struct abuf {
 #define ABUF_INIT {NULL, 0, 0}
 
 static void ab_append(struct abuf *ab, const char *s, int len) {
-    if (!ab->b) return;
+    // if (!ab->b) return; // return err to built in err system
     if (ab->len + len > ab->cap) {
         int new_cap = ab->cap > 0 ? ab->cap : 256;
+
         while (new_cap < ab->len + len) new_cap *= 2;
 
         char *new = realloc(ab->b, (size_t)new_cap);
-        if (new == NULL) return;
+        if (new == NULL) return; //return err
         ab->b = new;
         ab->cap = new_cap;
     }
@@ -58,8 +60,8 @@ static void update_window_size(EditorConfig *E) {
     }
 }
 
-void delete_row(EditorConfig *E, int at) {
-    if (at < 0 || at >= E->numrows) return;
+void delete_row(EditorConfig *E, size_t at) {
+    if (at >= E->numrows) return;
 
     free(E->rows[at].chars);
 
@@ -105,66 +107,93 @@ void editor_scroll(EditorConfig *E) {
 void redraw_screen(EditorConfig *E) {
     update_window_size(E);
     editor_scroll(E);
+    editor_highlight_update(E);
 
     struct abuf ab = ABUF_INIT;
     ab_append(&ab, "\x1b[?25l", 6);
     ab_append(&ab, "\x1b[H", 3);
 
-    int draw_height = E->height - 2;
-    int gutter_w = get_gutter_width(E);
-    int draw_width = E->width - gutter_w;
+    size_t draw_height = E->height - 2;
+    size_t gutter_w = get_gutter_width(E);
+    size_t draw_width = E->width - gutter_w;
+    unsigned char *hl = malloc(draw_width > 0 ? draw_width : 1);
+    unsigned char *marks = malloc(draw_width > 0 ? draw_width : 1);
 
-    for (int i = 0; i < draw_height; i++) {
-        int file_row_idx = i + E->start_row;
+    for (size_t screen_row = 0; screen_row < draw_height; screen_row++) {
+        size_t file_row = screen_row + E->start_row;
         ab_append(&ab, "\x1b[K", 3);
 
-        if (file_row_idx < E->numrows) {
+        if (file_row < E->numrows) {
             char gutter[16];
 
-            int g_len = snprintf(gutter, sizeof(gutter), "%*d ",
-                                 gutter_w - 1, file_row_idx + 1);
-            ab_append(&ab, "\x1b[90m", 5); //-gray 
-            ab_append(&ab, gutter, g_len);
-            ab_append(&ab, "\x1b[0m", 4); //-reset
+            int gutter_len = snprintf(gutter, sizeof(gutter), "%*zu ",
+                                      (int)(gutter_w - 1), file_row + 1);
 
-            erow *row = &E->rows[file_row_idx];
-            if (row->size > E->start_col) {
-                int visible_len = row->size - E->start_col;
-                if (visible_len > draw_width) visible_len = draw_width;
+            ab_append(&ab, "\x1b[90m", 5); // gray
+            ab_append(&ab, gutter, gutter_len);
+            ab_append(&ab, "\x1b[0m", 4);  // reset
 
-                for (int j = 0; j < visible_len; j++) {
-                    int file_col = j + E->start_col;
-                    if (is_selected(E, file_col, file_row_idx)) {
-                        ab_append(&ab, "\x1b[7m", 4);
-                        ab_append(&ab, &row->chars[file_col], 1);
-                        ab_append(&ab, "\x1b[27m", 5);
-                    } else {
-                        ab_append(&ab, &row->chars[file_col], 1);
+            erow *row = &E->rows[file_row];
+            if (row->size > E->start_col && draw_width > 0 &&
+                hl != NULL && marks != NULL) {
+                size_t len = row->size - E->start_col;
+                if (len > draw_width) len = draw_width;
+
+                editor_highlight_row(E, file_row, E->start_col, hl, len);
+                editor_search_marks(E, file_row, E->start_col, marks, len);
+
+                size_t i = 0;
+                while (i < len) {
+                    unsigned char color = hl[i];
+                    unsigned char mark = marks[i];
+                    bool sel = is_selected(E, E->start_col + i, file_row);
+                    size_t j = i + 1;
+                    while (j < len && hl[j] == color && marks[j] == mark &&
+                           is_selected(E, E->start_col + j, file_row) == sel) {
+                        j++;
                     }
+
+                    if (color != HL_NORMAL) {
+                        size_t sgr_len = 0;
+                        const char *sgr = editor_highlight_sgr(color, &sgr_len);
+                        ab_append(&ab, sgr, (int)sgr_len);
+                    }
+                    if (mark == SEARCH_MARK_OTHER) ab_append(&ab, "\x1b[1;4m", 6);
+                    if (mark == SEARCH_MARK_CURRENT || sel) {
+                        ab_append(&ab, "\x1b[7m", 4);
+                    }
+                    ab_append(&ab, &row->chars[E->start_col + i], (int)(j - i));
+                    if (color != HL_NORMAL || mark != 0 || sel) {
+                        ab_append(&ab, "\x1b[0m", 4);
+                    }
+                    i = j;
                 }
             }
         }
+
         ab_append(&ab, "\r\n", 2);
     }
+    free(hl);
+    free(marks);
 
     char buf[32];
-    int screen_y = (E->cy - E->start_row) + 1;
-    int screen_x = (E->cx - E->start_col) + gutter_w + 1;
+    size_t screen_y = (E->cy - E->start_row) + 1;
+    size_t screen_x = (E->cx - E->start_col) + gutter_w + 1;
     if (screen_y < 1) screen_y = 1;
     if (screen_x < 1) screen_x = 1;
-    int clen = snprintf(buf, sizeof(buf), "\x1b[%d;%dH", screen_y, screen_x);
+    int clen = snprintf(buf, sizeof(buf), "\x1b[%zu;%zuH", screen_y, screen_x);
     ab_append(&ab, buf, clen);
 
-    ab_append(&ab, "\x1b[?25h", 6); //-show cursor
+    ab_append(&ab, "\x1b[?25h", 6); // show cursor
     write(STDOUT_FILENO, ab.b, ab.len);
     ab_free(&ab);
     fflush(stdout);
 }
 
-static void ensure_row_capacity(EditorConfig *E, int needed) {
+static void ensure_row_capacity(EditorConfig *E, size_t needed) {
     if (needed <= E->rows_capacity) return;
 
-    int new_cap = E->rows_capacity > 0 ? E->rows_capacity : 1;
+    size_t new_cap = E->rows_capacity > 0 ? E->rows_capacity : 1;
     while (new_cap < needed) new_cap *= 2;
 
     erow *tmp = realloc(E->rows, sizeof(erow) * (size_t)new_cap);
@@ -190,8 +219,8 @@ void add_row(EditorConfig *E) {
     E->cx = 0;
 }
 
-void insert_row(EditorConfig *E, int at, const char *s, size_t len) {
-    if (at < 0 || at > E->numrows) return;
+void insert_row(EditorConfig *E, size_t at, const char *s, size_t len) {
+    if (at > E->numrows) return;
 
     ensure_row_capacity(E, E->numrows + 1);
 
@@ -240,6 +269,7 @@ void break_into_newline(EditorConfig *E){
 void open_file(EditorConfig *E, char *filename) {
     free(E->filename);
     E->filename = strdup(filename);
+    E->hl_dirty = true;
 
     FILE *fp = fopen(filename, "r");
     if (!fp) {
@@ -310,6 +340,7 @@ int main(int argc, char **argv){
     E.start_row = 0;
     E.start_col = 0;
     E.unsaved = false;
+    E.hl_dirty = true;
 
     update_window_size(&E);
     signal(SIGWINCH, handle_winch);

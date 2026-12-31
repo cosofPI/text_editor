@@ -1,5 +1,6 @@
 #include "shared.h"
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <termios.h>
@@ -76,10 +77,10 @@ int editor_readKey(void) {
                     if (read(STDIN_FILENO, &seq[4], 1) != 1) return '\x1b';
                     if (seq[3] == '2') {
                         switch (seq[4]) {
-                            case 'A': return SHFT_UP;
-                            case 'B': return SHFT_DOWN;
-                            case 'C': return SHFT_RIGHT;
-                            case 'D': return SHFT_LEFT;
+                            case 'A': return SHIFT_UP;
+                            case 'B': return SHIFT_DOWN;
+                            case 'C': return SHIFT_RIGHT;
+                            case 'D': return SHIFT_LEFT;
                         }
                     }
                     if (seq[3] == '5') {
@@ -118,6 +119,8 @@ int editor_readKey(void) {
 }
 
 void editor_free(EditorConfig *E) {
+    editor_search_clear(E);
+
     if (E->filename) {
         free(E->filename);
         E->filename = NULL;
@@ -125,7 +128,7 @@ void editor_free(EditorConfig *E) {
 
     if (E->rows == NULL) return;
 
-    for (int i = 0; i < E->numrows; i++) {
+    for (size_t i = 0; i < E->numrows; i++) {
         if (E->rows[i].chars != NULL) {
             free(E->rows[i].chars);
         }
@@ -137,9 +140,9 @@ void editor_free(EditorConfig *E) {
     E->rows_capacity = 0;
 }
 
-char *editor_rows_to_string(EditorConfig *E, int *buflen) {
-    int total_len = 0;
-    int j;
+char *editor_rows_to_string(EditorConfig *E, size_t *buflen) {
+    size_t total_len = 0;
+    size_t j;
 
     for (j = 0; j < E->numrows; j++) {
         total_len += E->rows[j].size;
@@ -174,17 +177,17 @@ bool editor_save(EditorConfig *E) {
         prompted = true;
     }
 
-    int len = 0;
+    size_t len = 0;
     char *buf = editor_rows_to_string(E, &len);
     if (buf == NULL) {
         if (prompted) {
             free(E->filename);
             E->filename = NULL;
         }
-        printf("\x1b[%d;1H\x1b[KSave failed! Out of memory.", E->height);
+        printf("\x1b[%zu;1H\x1b[KSave failed! Out of memory.", E->height);
         fflush(stdout);
         sleep(2);
-        printf("\x1b[%d;1H\x1b[K", E->height);
+        printf("\x1b[%zu;1H\x1b[K", E->height);
         return false;
     }
 
@@ -209,7 +212,8 @@ bool editor_save(EditorConfig *E) {
     free(buf);
 
     if (saved) {
-        printf("\x1b[%d;1H\x1b[K%d bytes written to disk", E->height, len);
+        E->hl_dirty = true;
+        printf("\x1b[%zu;1H\x1b[K%zu bytes written to disk", E->height, len);
         fflush(stdout);
         sleep(1);
         return true;
@@ -220,10 +224,10 @@ bool editor_save(EditorConfig *E) {
         E->filename = NULL;
     }
 
-    printf("\x1b[%d;1H\x1b[KSave failed! I/O Error.", E->height);
+    printf("\x1b[%zu;1H\x1b[KSave failed! I/O Error.", E->height);
     fflush(stdout);
     sleep(2);
-    printf("\x1b[%d;1H\x1b[K", E->height);
+    printf("\x1b[%zu;1H\x1b[K", E->height);
     return false;
 }
 
@@ -237,7 +241,7 @@ static bool copy_via_command(const char *cmd, const char *text, int len) {
 }
 
 void editor_copy_selection(EditorConfig *E) {
-    int len = 0;
+    size_t len = 0;
     char *text = editor_get_selection_text(E, &len);
     if (text == NULL || len == 0) {
         if (text) free(text);

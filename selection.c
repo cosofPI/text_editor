@@ -1,10 +1,11 @@
 #include "shared.h"
+#include <stddef.h>
 
 static bool pos_less(int ay, int ax, int by, int bx) {
     return ay < by || (ay == by && ax < bx);
 }
 
-bool is_selected(EditorConfig *E, int x, int y) {
+bool is_selected(EditorConfig *E, size_t x, size_t y) {
     if (!E->selection_active) return false;
 
     if (pos_less(E->sel_anchor_y, E->sel_anchor_x, E->cy, E->cx)) {
@@ -72,9 +73,10 @@ void editor_delete_selection(EditorConfig *E) {
     E->cy = sy;
     E->selection_active = false;
     E->unsaved = true;
+    E->hl_dirty = true;
 }
 
-char *editor_get_selection_text(EditorConfig *E, int *len_out) {
+char *editor_get_selection_text(EditorConfig *E, size_t *len_out) {
     if (!E->selection_active) {
         if (len_out) *len_out = 0;
         return NULL;

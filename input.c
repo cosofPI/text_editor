@@ -1,17 +1,37 @@
 #include "shared.h"
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 void move_logic(EditorConfig *E, int key);
 void handle_paste(EditorConfig *E);
 
+static inline bool is_sep(char c) {
+    return c == ' ' || c == '\t';
+}
+
+static int word_left(const char *s, int cx) {
+    int x = cx;
+    while (x > 0 &&  is_sep(s[x - 1])) x--;
+    while (x > 0 && !is_sep(s[x - 1])) x--;
+    return x;
+}
+
 void input(EditorConfig *E, int *c, bool *running){
     int key = *c;
+    if (key != CTRL_KEY('f') && key != CTRL_KEY('n') && key != CTRL_KEY('p')) {
+        editor_search_clear(E);
+    }
     bool printable = isprint((unsigned char)key) != 0;
 
-    bool replaces_selection = (key == BACKSPACE || key == '\b' || key == DEL_KEY ||
-                               key == '\r' || key == '\n' || key == TAB ||
-                               key == BRACKETED_PASTE || printable);
+    bool replaces_selection = (key == BACKSPACE        || 
+                               key == '\b'             || 
+                               key == DEL_KEY          ||
+                               key == '\r'             || 
+                               key == '\n'             ||
+                               key == TAB              ||
+                               key == BRACKETED_PASTE  ||
+                               printable);
 
     if (E->selection_active && replaces_selection) {
         editor_delete_selection(E);
@@ -38,6 +58,21 @@ void input(EditorConfig *E, int *c, bool *running){
         return;
     }
 
+    if (key == CTRL_KEY('f')){
+        editor_search(E);
+        return;
+    }
+
+    if (key == CTRL_KEY('n')){
+        editor_search_move(E, true);
+        return;
+    }
+
+    if (key == CTRL_KEY('p')){
+        editor_search_move(E, false);
+        return;
+    }
+
     if (key == CTRL_KEY('c')){
         if (E->selection_active) {
             editor_copy_selection(E);
@@ -47,10 +82,10 @@ void input(EditorConfig *E, int *c, bool *running){
     }
 
     switch (key) {
-        case SHFT_UP:
-        case SHFT_DOWN:
-        case SHFT_LEFT:
-        case SHFT_RIGHT:
+        case SHIFT_UP:
+        case SHIFT_DOWN:
+        case SHIFT_LEFT:
+        case SHIFT_RIGHT:
             if (!E->selection_active) {
                 E->selection_active = true;
                 E->sel_anchor_x = E->cx;
@@ -74,6 +109,7 @@ void input(EditorConfig *E, int *c, bool *running){
         case BRACKETED_PASTE:
             handle_paste(E);
             E->unsaved = true;
+            E->hl_dirty = true;
             break;
 
         case DEL_KEY:
@@ -81,13 +117,13 @@ void input(EditorConfig *E, int *c, bool *running){
                 erow *current_row = &E->rows[E->cy];
 
                 if (E->cx < current_row->size) {
-                    int x = E->cx;
+                    size_t x = E->cx;
 
                     while (x < current_row->size && 
                             ((current_row->chars[x] == ' ' || 
                               current_row->chars[x] == '\t') ||
                             !(current_row->chars[x] == ' ' || 
-                                current_row->chars[x] == '\t'))) x++;
+                              current_row->chars[x] == '\t'))) x++;
 
                     int del_count = x - E->cx;
 
@@ -99,6 +135,7 @@ void input(EditorConfig *E, int *c, bool *running){
 
                     current_row->size -= del_count;
                     E->unsaved = true;
+                    E->hl_dirty = true;
                 } else if (E->cy < E->numrows - 1) {
 
                     erow *next_row = &E->rows[E->cy + 1];
@@ -118,6 +155,7 @@ void input(EditorConfig *E, int *c, bool *running){
                     curr_row->chars[curr_row->size] = '\0';
                     delete_row(E, E->cy + 1);
                     E->unsaved = true;
+                    E->hl_dirty = true;
                 }
             }
             break;
@@ -126,26 +164,14 @@ void input(EditorConfig *E, int *c, bool *running){
             if (E->cx > 0) {
                 erow *row = &E->rows[E->cy];
                 if (key == CTRL_KEY('h')) {
-                    int start = E->cx - 1;
-                    int x = start;
-                    while (x > 0 && 
-                            (row->chars[x] == ' ' || 
-                             row->chars[x] == '\t') && 
-                            (row->chars[x - 1] == ' ' || 
-                             row->chars[x - 1] == '\t')) x--;
-                    while (x > 0 && 
-                            (row->chars[x - 1] == ' ' || 
-                             row->chars[x - 1] == '\t')) x--;
-                    while (x > 0 && 
-                            !(row->chars[x - 1] == ' ' || 
-                              row->chars[x - 1] == '\t')) x--;
-                    int del_count = start - x + 1;
-                    memmove(&row->chars[x], 
-                            &row->chars[E->cx], 
-                            row->size - E->cx + 1);
-                    row->size -= del_count;
+                    int x = word_left(row->chars, E->cx);
+                    memmove(row->chars + x, 
+                            row->chars + E->cx, 
+                            (size_t)row->size - E->cx + 1);
+                    row->size -= E->cx - x;
                     E->cx = x;
                     E->unsaved = true;
+                    E->hl_dirty = true;
                 } else {
                     memmove(&row->chars[E->cx - 1], 
                             &row->chars[E->cx], 
@@ -153,6 +179,7 @@ void input(EditorConfig *E, int *c, bool *running){
                     row->size--;
                     E->cx--;
                     E->unsaved = true;
+                    E->hl_dirty = true;
                 }
             } else if (E->cy > 0) {
                 erow *prev_row = &E->rows[E->cy - 1];
@@ -175,6 +202,7 @@ void input(EditorConfig *E, int *c, bool *running){
                 E->cy--;
                 delete_row(E, row_to_del);
                 E->unsaved = true;
+                E->hl_dirty = true;
             }
             break;
         case TAB: {
@@ -193,6 +221,7 @@ void input(EditorConfig *E, int *c, bool *running){
             current_row->size += pad;
             current_row->chars[current_row->size] = '\0';
             E->unsaved = true;
+            E->hl_dirty = true;
             break;
         }
         case '\r':
@@ -200,6 +229,7 @@ void input(EditorConfig *E, int *c, bool *running){
             if (E->cx == E->rows[E->cy].size) add_row(E);
             else break_into_newline(E);
             E->unsaved = true;
+            E->hl_dirty = true;
             break;
         default:
             if (printable) {
@@ -217,6 +247,7 @@ void input(EditorConfig *E, int *c, bool *running){
                 current_row->size++;
                 current_row->chars[current_row->size] = '\0';
                 E->unsaved = true;
+                E->hl_dirty = true;
             }
             break;
     }
@@ -249,7 +280,7 @@ void move_logic(EditorConfig *E, int key) {
         if (E->cy < E->numrows) {
             erow *row = &E->rows[E->cy];
             if (E->cx < row->size) {
-                int x = E->cx;
+                size_t x = E->cx;
                 while (x < row->size && 
                         (row->chars[x] == ' ' ||
                          row->chars[x] == '\t')) x++;
@@ -267,26 +298,26 @@ void move_logic(EditorConfig *E, int key) {
 
     switch (key) {
         case ARROW_UP:
-        case SHFT_UP:
+        case SHIFT_UP:
             if (E->cy > 0) {
                 E->cy--;
                 if (E->cx > E->rows[E->cy].size) E->cx = E->rows[E->cy].size;
             }
             break;
         case ARROW_DOWN:
-        case SHFT_DOWN:
+        case SHIFT_DOWN:
             if (E->cy < E->numrows - 1) {
                 E->cy++;
                 if (E->cx > E->rows[E->cy].size) E->cx = E->rows[E->cy].size;
             }
             break;
         case ARROW_LEFT:
-        case SHFT_LEFT:
+        case SHIFT_LEFT:
             if (E->cx > 0) E->cx--;
             else if (E->cy > 0) { E->cy--; E->cx = E->rows[E->cy].size; }
             break;
         case ARROW_RIGHT:
-        case SHFT_RIGHT:
+        case SHIFT_RIGHT:
             if (E->cx < E->rows[E->cy].size) E->cx++;
             else if (E->cy < E->numrows - 1) { E->cy++; E->cx = 0; }
             break;
@@ -300,7 +331,7 @@ char *editor_prompt(EditorConfig *E, char *prompt) {
     buf[0] = '\0';
 
     while (1) {
-        printf("\x1b[%d;1H\x1b[K%s%s", E->height, prompt, buf);
+        printf("\x1b[%zu;1H\x1b[K%s%s", E->height, prompt, buf);
         fflush(stdout);
 
         int ch = editor_readKey();
@@ -308,13 +339,13 @@ char *editor_prompt(EditorConfig *E, char *prompt) {
         if (ch == BACKSPACE || ch == CTRL_KEY('h')) {
             if (buflen != 0) buf[--buflen] = '\0';
         } else if (ch == '\x1b') {
-            printf("\x1b[%d;1H\x1b[K", E->height);
+            printf("\x1b[%zu;1H\x1b[K", E->height);
             fflush(stdout);
             free(buf);
             return NULL;
         } else if (ch == '\r') {
             if (buflen != 0){
-                printf("\x1b[%d;1H\x1b[K%s",
+                printf("\x1b[%zu;1H\x1b[K%s",
                         E->height, 
                         "                             ");
                 fflush(stdout);
@@ -354,7 +385,7 @@ void editorInsertString(EditorConfig *E, char *s, int len) {
 
         erow *row = &E->rows[E->cy];
         if (row->size + 1 >= row->capacity) {
-            int new_cap = row->capacity > 0 ? row->capacity * 2 : 128;
+            size_t new_cap = row->capacity > 0 ? row->capacity * 2 : 128;
             while (new_cap < row->size + 2) new_cap *= 2;
 
             char *new_chars = realloc(row->chars, (size_t)new_cap);
